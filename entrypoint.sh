@@ -13,13 +13,17 @@ cleanup() {
 # Trap SIGTERM and call cleanup
 trap cleanup SIGTERM
 
-# Add azureagent user to Docker group if /var/run/docker.sock exists
+DOCKER_GROUP=""
 if [ -S /var/run/docker.sock ]; then
 	DOCKER_SOCK_GID=$(stat -c '%g' /var/run/docker.sock)
+	if GROUP_ENTRY=$(getent group "$DOCKER_SOCK_GID"); then
+		DOCKER_GROUP=${GROUP_ENTRY%%:*}
+	else
+		DOCKER_GROUP="dockerhost-$DOCKER_SOCK_GID"
+		sudo groupadd -g "$DOCKER_SOCK_GID" "$DOCKER_GROUP"
+	fi
 	echo "Adding azureagent user to GID $DOCKER_SOCK_GID for Docker access..."
-	sudo groupadd -g "$DOCKER_SOCK_GID" -f dockerhost 2>/dev/null || true
-	sudo usermod -aG "$DOCKER_SOCK_GID" azureagent 2>/dev/null || true
-	# sudo groupadd -g "$DOCKER_SOCK_GID" docker|| true
+	sudo usermod -aG "$DOCKER_GROUP" azureagent
 fi
 
 # Verify required environment variables
@@ -43,7 +47,7 @@ if [ -z "$AZP_TOKEN" ]; then
 			SECRET_TOKEN=$(lite_ssm "${AZURE_DEVOPS_TOKEN_SECRET_ARN}" "${AWS_REGION}" 2>/dev/null)
 		else
 			echo "❌ No AWS Secrets Manager client available (aws-ssm or lite_ssm)"
-			echo "Install aws-ssm from hypolas/aws-ssm-lite or enable INSTALL_AWS_SSM=true"
+		echo "Install aws-ssm from hypolas/aws-ssm-lite"
 			exit 1
 		fi
 
@@ -75,7 +79,7 @@ fi
 
 # Set default values if necessary
 INSTALL_FOLDER=${INSTALL_FOLDER:-"/opt/azagent"}
-DEFAULT_CONTAINER_IMAGE=${DEFAULT_CONTAINER_IMAGE:-"ubuntu:22.04"}
+DEFAULT_CONTAINER_IMAGE=${DEFAULT_CONTAINER_IMAGE:-"ubuntu:24.04"}
 DEFAULT_VOLUMES=${DEFAULT_VOLUMES:-"/var/run/docker.sock:/var/run/docker.sock,/cache:/cache,/data:/data"}
 
 # Retrieve INSTANCE_ID from AWS metadata if not provided
@@ -85,12 +89,12 @@ if [ -z "$INSTANCE_ID" ]; then
 	# Retrieve IMDSv2 token to secure metadata access
 	IMDS_TOKEN=$(curl -X PUT "http://169.254.169.254/latest/api/token" \
 		-H "X-aws-ec2-metadata-token-ttl-seconds: 21600" \
-		-s 2>/dev/null) || true
+		-fsS --max-time 2 2>/dev/null) || true
 
 	if [ -n "$IMDS_TOKEN" ]; then
 		# Use token to retrieve instance ID
 		INSTANCE_ID=$(curl -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" \
-			-s "http://169.254.169.254/latest/meta-data/instance-id" 2>/dev/null) || true
+			-fsS --max-time 2 "http://169.254.169.254/latest/meta-data/instance-id" 2>/dev/null) || true
 	fi
 
 	echo "INSTANCE_ID from IMDSv2: $INSTANCE_ID"
@@ -139,8 +143,11 @@ echo "Adding capabilities..."
 
 echo "Configuration complete. Starting agent..."
 
-# Start the agent with sg to apply dockerhost group and security context
 echo "Starting agent ${AZP_AGENT_NAME}-${AGENT_NUMBER}-${INSTANCE_ID}..."
 cd "$INSTALL_FOLDER/$AGENT_NUMBER"
-sg dockerhost -c "./run.sh" &
+if [ -n "$DOCKER_GROUP" ]; then
+	sg "$DOCKER_GROUP" -c "./run.sh" &
+else
+	./run.sh &
+fi
 wait $!

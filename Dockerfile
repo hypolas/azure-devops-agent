@@ -1,70 +1,45 @@
-# Stage 1: Extract agent version
-FROM ubuntu:22.04 AS temp-version
+ARG AGENT_VERSION=5.282.0
+ARG AWS_SSM_VERSION=v0.3.2
 
-ENV DEBIAN_FRONTEND=noninteractive
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    ca-certificates \
-    grep \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN AGENT_VERSION=$(curl -s https://api.github.com/repos/microsoft/azure-pipelines-agent/releases/latest | grep -oP '"tag_name": "v\K(.*)(?=")') && \
-    echo "$AGENT_VERSION" > /tmp/agent_version.txt && \
-    echo "Detected version: $AGENT_VERSION"
-
-# Stage 2: Download Azure DevOps agent
-FROM ubuntu:22.04 AS agent-downloader
-
-ENV DEBIAN_FRONTEND=noninteractive
+# Download and verify the Azure Pipelines agent and the Secrets Manager client.
+FROM ubuntu:24.04 AS downloader
+ARG AGENT_VERSION
+ARG AWS_SSM_VERSION
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
-    tar \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=temp-version /tmp/agent_version.txt /tmp/agent_version.txt
+# The checksums come from the corresponding upstream releases.
+RUN set -eu; \
+    arch=$(dpkg --print-architecture); \
+    case "$arch" in \
+        amd64) \
+            agent_arch=x64; aws_ssm_arch=amd64; \
+            agent_sha=d7a8f9cc0241dbd2d1b26b7ee225ca518fd07e62176aa04668ef1a90a9e41188; \
+            aws_ssm_sha=a9ec9fc6471d1544af4577572ad8468e01b4586fa15726df57ef035714803506 ;; \
+        arm64) \
+            agent_arch=arm64; aws_ssm_arch=arm64; \
+            agent_sha=aafb00197384cfb9923e8c969205991d3a5b88d84b3be39257ebe8e5e89b47a8; \
+            aws_ssm_sha=fe8291597c436f2099d0293aa0d87bea4a021b2955f7ccea5722c63295e1465b ;; \
+        armhf) \
+            agent_arch=arm; aws_ssm_arch=arm; \
+            agent_sha=c09002f5444a27cf693f851db893e7ccbc32ce5738dc853eb186c42627be17c1; \
+            aws_ssm_sha=c7677bb3d1d1ba0c79c746299a8d2ca1010574e0bc38a0249a636a014c1d8e29 ;; \
+        *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 "https://download.agent.dev.azure.com/agent/$AGENT_VERSION/vsts-agent-linux-$agent_arch-$AGENT_VERSION.tar.gz" -o /tmp/agent.tar.gz; \
+    printf '%s  %s\n' "$agent_sha" /tmp/agent.tar.gz | sha256sum -c -; \
+    mkdir -p /opt/dl; \
+    tar -xzf /tmp/agent.tar.gz -C /opt/dl; \
+    rm /tmp/agent.tar.gz; \
+    curl -fsSL --retry 3 "https://github.com/hypolas/aws-ssm-lite/releases/download/$AWS_SSM_VERSION/aws-ssm-linux-$aws_ssm_arch" -o /usr/local/bin/aws-ssm; \
+    printf '%s  %s\n' "$aws_ssm_sha" /usr/local/bin/aws-ssm | sha256sum -c -; \
+    chmod +x /usr/local/bin/aws-ssm
 
-RUN AGENT_VERSION=$(cat /tmp/agent_version.txt) && \
-    echo "Downloading Azure DevOps agent..." && \
-    echo "Detected version: $AGENT_VERSION" && \
-    \
-    # Detect architecture to choose the right agent
-    ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m) && \
-    case "$ARCH" in \
-        amd64|x86_64) AGENT_ARCH="x64" ;; \
-        arm64|aarch64) AGENT_ARCH="arm64" ;; \
-        armhf|armv7l|armv7) AGENT_ARCH="arm" ;; \
-        *) echo "⚠️ Unsupported architecture: $ARCH, using x64 by default" && AGENT_ARCH="x64" ;; \
-    esac && \
-    \
-    echo "Detected architecture: $ARCH -> Agent: linux-$AGENT_ARCH" && \
-    mkdir -p /opt/dl && \
-    curl -fsSL "https://download.agent.dev.azure.com/agent/$AGENT_VERSION/vsts-agent-linux-$AGENT_ARCH-$AGENT_VERSION.tar.gz" -o "/tmp/agent.tar.gz" && \
-    tar xzf "/tmp/agent.tar.gz" -C /opt/dl && \
-    rm "/tmp/agent.tar.gz"
-
-# Stage 3: Download aws-ssm
-FROM ubuntu:22.04 AS aws-ssm-downloader
-
-ENV DEBIAN_FRONTEND=noninteractive
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    ca-certificates \
-    jq \
-    file \
-    unzip \
-    tar \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY download-github-binary.sh /tmp/
-RUN chmod +x /tmp/download-github-binary.sh && \
-    /tmp/download-github-binary.sh "hypolas/aws-ssm-lite" "aws-ssm"
-
-# Stage 4: Download Docker CLI
-FROM ubuntu:22.04 AS docker-downloader
+# Install the Docker CLI and Compose plugin.
+FROM ubuntu:24.04 AS docker-downloader
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -82,26 +57,28 @@ RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /
     && rm -rf /var/lib/apt/lists/*
 
 # Final stage: Minimal runtime image
-FROM ubuntu:22.04
+FROM ubuntu:24.04
+ARG AGENT_VERSION
 
 # Avoid interactive prompts during installation
 ENV DEBIAN_FRONTEND=noninteractive
 # Install only necessary runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
     sudo \
     jq \
     git \
+    procps \
     # .NET runtime dependencies for Azure DevOps agent
-    libicu70 \
-    liblttng-ust1 \
-    libssl3 \
+    libicu74 \
+    liblttng-ust1t64 \
+    libssl3t64 \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy binaries from build stages
-COPY --from=temp-version /tmp/agent_version.txt /tmp/agent_version.txt
-COPY --from=agent-downloader /opt/dl /opt/dl
-# COPY --from=agent-downloader /opt/azagent/agent/ /opt/azagent/agent/
-COPY --from=aws-ssm-downloader /usr/local/bin/aws-ssm /usr/local/bin/aws-ssm
+COPY --from=downloader /opt/dl /opt/dl
+COPY --from=downloader /usr/local/bin/aws-ssm /usr/local/bin/aws-ssm
 COPY --from=docker-downloader /usr/bin/docker /usr/bin/docker
 COPY --from=docker-downloader /usr/libexec/docker/cli-plugins/docker-compose /usr/libexec/docker/cli-plugins/docker-compose
 
@@ -109,9 +86,6 @@ COPY --from=docker-downloader /usr/libexec/docker/cli-plugins/docker-compose /us
 RUN useradd -m -s /bin/bash azureagent \
     && usermod -aG sudo azureagent \
     && echo "azureagent ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates
 
 # Create necessary directories and adjust permissions
 RUN mkdir -p /opt/setup-scripts \
@@ -124,13 +98,7 @@ RUN mkdir -p /opt/setup-scripts \
     && chmod +x /usr/bin/docker \
     && chmod +x /usr/libexec/docker/cli-plugins/docker-compose
 
-# Install .NET dependencies for Azure DevOps agent at build time
 WORKDIR /opt/azagent
-RUN if [ -f "./bin/installdependencies.sh" ]; then \
-        echo "Installing .NET dependencies for Azure DevOps agent..." && \
-        ./bin/installdependencies.sh; \
-    fi && \
-    chown -R azureagent:azureagent /opt/azagent
 
 # Copy configuration scripts
 COPY scripts/ /opt/setup-scripts/
@@ -147,7 +115,7 @@ ENV AGENT_NUMBER=""
 ENV INSTANCE_ID=""
 ENV AWS_REGION=""
 ENV AZURE_DEVOPS_TOKEN_SECRET_ARN=""
-ENV DEFAULT_CONTAINER_IMAGE="ubuntu:22.04"
+ENV DEFAULT_CONTAINER_IMAGE="ubuntu:24.04"
 ENV DEFAULT_VOLUMES="/var/run/docker.sock:/var/run/docker.sock,/cache:/cache,/data:/data"
 
 # Entrypoint script
@@ -155,14 +123,11 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \
     && chown -R azureagent:azureagent /opt/azagent
 
-# Add labels with agent version
-RUN AGENT_VERSION=$(cat /tmp/agent_version.txt 2>/dev/null || echo "unknown") && \
-    echo "LABEL agent.version=$AGENT_VERSION" >> /tmp/labels.txt
-
 # Metadata labels
 LABEL maintainer="Nicolas HYPOLITE" \
       description="Azure DevOps Agent with AWS Secrets Manager integration" \
-      org.opencontainers.image.source="https://github.com/hypolas/azure-agent"
+      agent.version="$AGENT_VERSION" \
+      org.opencontainers.image.source="https://github.com/hypolas/azure-devops-agent"
 
 USER azureagent
 

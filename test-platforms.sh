@@ -80,7 +80,7 @@ test_aws_ssm_availability() {
         
         # Créer un Dockerfile temporaire minimal pour tester aws-ssm
         cat > Dockerfile.test << EOF
-FROM --platform=$platform ubuntu:22.04
+FROM --platform=$platform ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \\
     curl ca-certificates jq file unzip && \\

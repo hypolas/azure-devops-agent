@@ -10,7 +10,7 @@ if command -v aws-ssm >/dev/null 2>&1; then
     aws-ssm --version || echo "🔍 Version non disponible (normal si pas encore compilé)"
 else
     echo "❌ aws-ssm non trouvé dans le PATH"
-    echo "Installez-le avec: INSTALL_AWS_SSM=true dans le Dockerfile"
+    echo "Reconstruisez l'image avec le Dockerfile du dépôt."
 fi
 
 # Test 2: Vérifier l'architecture du binaire
@@ -63,7 +63,7 @@ elif command -v lite_ssm >/dev/null 2>&1; then
     echo "💡 Commande: lite_ssm \"\$AZURE_DEVOPS_TOKEN_SECRET_ARN\" \"\$AWS_REGION\""
 else
     echo "❌ Aucun client AWS Secrets Manager disponible"
-    echo "💡 Activez INSTALL_AWS_SSM=true dans le build"
+    echo "💡 Vérifiez le build de l'image avec le Dockerfile du dépôt."
 fi
 
 echo

@@ -49,7 +49,7 @@ for i in $(seq 1 $MAX_AGENTS); do
         -e AGENT_NUMBER="$i" \
         -e INSTALL_FOLDER="${INSTALL_FOLDER}" \
         -e AWS_REGION="$AWS_REGION" \
-        -e DEFAULT_CONTAINER_IMAGE="${DEFAULT_CONTAINER_IMAGE:-ubuntu:22.04}" \
+        -e DEFAULT_CONTAINER_IMAGE="${DEFAULT_CONTAINER_IMAGE:-ubuntu:24.04}" \
         -e DEFAULT_VOLUMES="${DEFAULT_VOLUMES:-/var/run/docker.sock:/var/run/docker.sock,/cache:/cache,/data:/data}" \
         --restart unless-stopped \
         hypolas/azure-devops-agent:latest
