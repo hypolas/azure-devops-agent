@@ -21,52 +21,50 @@ jobs:
       security-events: write
 
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
 
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
 
-    - name: Build Docker image for scanning
-      uses: docker/build-push-action@v5
-      with:
-        context: .
-        load: true
-        tags: azure-agent:scan
-        build-args: |
-          INSTALL_AWS_SSM=true
-        cache-from: type=gha
+      - name: Build Docker image for scanning
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          load: true
+          tags: azure-agent:scan
+          cache-from: type=gha
 
-    - name: Run Trivy vulnerability scanner
-      uses: aquasecurity/trivy-action@master
-      with:
-        image-ref: azure-agent:scan
-        format: sarif
-        output: trivy-results.sarif
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: azure-agent:scan
+          format: sarif
+          output: trivy-results.sarif
 
-    - name: Upload Trivy scan results to GitHub Security tab
-      uses: github/codeql-action/upload-sarif@v4
-      if: always()
-      with:
-        sarif_file: trivy-results.sarif
+      - name: Upload Trivy scan results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        if: success() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        with:
+          sarif_file: trivy-results.sarif
 
-    - name: Run Trivy vulnerability scanner (table output)
-      uses: aquasecurity/trivy-action@master
-      with:
-        image-ref: azure-agent:scan
-        format: table
-        output: trivy-results.txt
+      - name: Run Trivy vulnerability scanner (table output)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: azure-agent:scan
+          format: table
+          output: trivy-results.txt
 
-    - name: Generate security summary
-      if: always()
-      run: |
-        echo "## 🔒 Security Scan Summary" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        if [ -f trivy-results.txt ]; then
-          echo "### Trivy Vulnerability Scan Results" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          head -50 trivy-results.txt >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-        fi
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "📋 Full results available in Security tab" >> $GITHUB_STEP_SUMMARY
+      - name: Generate security summary
+        if: always()
+        run: |
+          {
+            printf '## Security scan summary\n\n'
+            if [ -f trivy-results.txt ]; then
+              printf '%s\n' '```'
+              head -50 trivy-results.txt
+              printf '%s\n' '```'
+            else
+              echo 'Trivy did not produce a report.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

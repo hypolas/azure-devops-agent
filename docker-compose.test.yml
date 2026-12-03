@@ -29,7 +29,7 @@ services:
       # - INSTANCE_ID=i-1234567890abcdef0
 
       # Docker-in-Docker configuration
-      - DEFAULT_CONTAINER_IMAGE=ubuntu:22.04
+      - DEFAULT_CONTAINER_IMAGE=ubuntu:24.04
       - DEFAULT_VOLUMES=/var/run/docker.sock:/var/run/docker.sock,/cache:/cache,/data:/data
 
     # Required volumes

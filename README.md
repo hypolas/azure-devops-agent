@@ -13,6 +13,8 @@
 
 This Docker image configures and runs an Azure DevOps agent with container support and AWS Secrets Manager integration.
 
+The image uses Ubuntu 24.04 LTS and ships Azure Pipelines agent 5.282.0 and aws-ssm-lite 0.3.2. The Dockerfile pins both binary versions and verifies their SHA-256 checksums.
+
 ## Required Environment Variables
 
 - `AZP_URL`: Your Azure DevOps organization URL (ex: https://dev.azure.com/your-org)
@@ -26,7 +28,7 @@ This Docker image configures and runs an Azure DevOps agent with container suppo
 - `INSTANCE_ID`: AWS instance ID (automatically retrieved with IMDSv2 if running on AWS, falls back to container hostname if not available)
 - `AWS_REGION`: AWS region for Secrets Manager (ex: eu-west-1)
 - `AZURE_DEVOPS_TOKEN_SECRET_ARN`: ARN of AWS secret containing Azure DevOps token
-- `DEFAULT_CONTAINER_IMAGE`: Default container image (default: ubuntu:22.04)
+- `DEFAULT_CONTAINER_IMAGE`: Default container image (default: ubuntu:24.04)
 - `DEFAULT_VOLUMES`: Default volumes (default: /var/run/docker.sock:/var/run/docker.sock,/cache:/cache,/data:/data)
 
 ## ⚠️ Important: AGENT_NUMBER and Volume Mounting
@@ -98,9 +100,6 @@ services:
   azure-agent:
     build:
       context: .
-      args:
-        # aws-ssm installed by default (hypolas/aws-ssm-lite)
-        INSTALL_AWS_SSM: "true"
 
     container_name: azure-devops-agent
     hostname: azure-agent
@@ -121,7 +120,7 @@ services:
       - AZP_TOKEN=${AZP_TOKEN}
 
       # Container configuration
-      - DEFAULT_CONTAINER_IMAGE=ubuntu:22.04
+      - DEFAULT_CONTAINER_IMAGE=ubuntu:24.04
       - DEFAULT_VOLUMES=/var/run/docker.sock:/var/run/docker.sock,/cache:/cache,/data:/data
 
     volumes:
@@ -267,7 +266,7 @@ for i in $(seq 1 $MAX_AGENTS); do
         -e AGENT_NUMBER="$i" \
         -e INSTALL_FOLDER="${INSTALL_FOLDER}" \
         -e AWS_REGION="$AWS_REGION" \
-        -e DEFAULT_CONTAINER_IMAGE="${DEFAULT_CONTAINER_IMAGE:-ubuntu:22.04}" \
+        -e DEFAULT_CONTAINER_IMAGE="${DEFAULT_CONTAINER_IMAGE:-ubuntu:24.04}" \
         -e DEFAULT_VOLUMES="${DEFAULT_VOLUMES:-/var/run/docker.sock:/var/run/docker.sock,/cache:/cache,/data:/data}" \
         --restart unless-stopped \
         hypolas/azure-devops-agent:latest
@@ -295,7 +294,7 @@ chmod +x deploy-agents.sh
 - 🔐 **AWS Security**: Automatic INSTANCE_ID retrieval (IMDSv2)
 - ⚡ **Lightweight aws-ssm**: Optimized client (~10MB) for AWS Secrets Manager
 - 🛡️ **Secure Secret Management**: AWS Secrets Manager integration
-- 📦 **Automatic Updates**: Download latest agent version
+- 📦 **Pinned agent package**: Image releases use the exact agent version declared in the Dockerfile
 - 🔢 **Multi-instance**: Multiple agent management via AGENT_NUMBER
 - 🌐 **Production-ready**: Optimized for cloud environments
 

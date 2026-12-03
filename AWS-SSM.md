@@ -11,23 +11,10 @@
 
 ## Installation
 
-L'installation est automatique avec `INSTALL_AWS_SSM=true` (par défaut) :
+Le build installe le binaire et vérifie son empreinte SHA-256. La version utilisée est définie dans le Dockerfile.
 
 ```bash
-# Build standard avec aws-ssm
 podman build -t azure-agent .
-
-# Ou désactiver aws-ssm
-podman build --build-arg INSTALL_AWS_SSM=false -t azure-agent .
-```
-
-## Configuration via docker-compose
-
-```yaml
-build:
-  context: .
-  args:
-    INSTALL_AWS_SSM: "true"  # Installer aws-ssm (défaut)
 ```
 
 ## Utilisation dans l'agent

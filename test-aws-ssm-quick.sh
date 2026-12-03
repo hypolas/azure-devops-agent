@@ -15,7 +15,7 @@ for platform in "${PLATFORMS[@]}"; do
     echo "📦 Test aws-ssm pour $platform..."
     
     # Créer un conteneur temporaire pour tester
-    docker run --rm --platform "$platform" ubuntu:22.04 bash -c "
+    docker run --rm --platform "$platform" ubuntu:24.04 bash -c "
         apt-get update -qq && apt-get install -y -qq curl jq file
         
         # Détecter l'architecture
